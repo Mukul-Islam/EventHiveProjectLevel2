@@ -1,6 +1,11 @@
-import express from "express"
-const app = express()
+import app from "./app";
 
-app.listen(500,()=>{
-    console.log(`the server is running in port ${500}`);
+const port =5000
+
+const main = ()=>{
+    app.listen(port,()=>{
+    console.log(`the server is running in port ${port}`);
 })
+}
+
+main()

@@ -4,6 +4,6 @@ import { bookingController } from "./booking.controller";
 
 const router = Router();
 
-router.use("/",bookingController.getAllBooking)
+router.post("/",bookingController.createBooking)
 
 export const BookingRoute = router

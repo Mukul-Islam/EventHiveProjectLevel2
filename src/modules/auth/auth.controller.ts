@@ -8,15 +8,14 @@ const userSignup = async(req:Request,res:Response)=>{
         res.status(201).json({
             success:true,
             message:"User registered successfully",
-            data: result?.rows
+            data: result
         })
     } catch (error:any) {
 
     const statusCode = error?.message === "Email already exists" ? 409 : 400
          res.status(statusCode).json({
             success:false,
-            message:error?.message,
-            error:error
+            message:error?.message
             
         })
     }
@@ -27,19 +26,18 @@ const userLogin = async(req:Request,res:Response)=>{
 
     const result = await authService.userLoginFromDB(req.body)
 
-    const {id,name,email,role} = result.rows[0]
+    
         res.status(200).json({
             success:true,
-            message:"Login Successfully",
-            data: {id,name,email,role}
+            message:"Login Successful",
+            data: result
         })
     } catch (error:any) {
-
+        const statusCode = error?.message === "Invalid email or password" ? 401:400;
     
          res.status(400).json({
             success:false,
             message:error?.message,
-            error:error
             
         })
     }

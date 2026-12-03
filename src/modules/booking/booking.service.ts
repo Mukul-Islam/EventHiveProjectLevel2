@@ -39,7 +39,7 @@ const createBookingIntoDB = async (userId: number, payload: CreateBookingPayload
 
     const eventResult = await client.query(
       `
-      SELECT id, price, available_seats
+      SELECT id, organizer_id, date, price, available_seats
       FROM events
       WHERE id = $1
       FOR UPDATE
@@ -52,6 +52,16 @@ const createBookingIntoDB = async (userId: number, payload: CreateBookingPayload
     }
 
     const event = eventResult.rows[0];
+
+    if (Number(event.organizer_id) === Number(userId)) {
+      throw createHttpError(403, "Organizers cannot book tickets for their own event");
+    }
+
+    const eventDate = new Date(event.date);
+    if (Number.isNaN(eventDate.getTime()) || eventDate.getTime() <= Date.now()) {
+      throw createHttpError(400, "Cannot book tickets for a past or expired event");
+    }
+
     const availableSeats: number = Number(event.available_seats);
     const eventPrice: number = Number(event.price);
 
@@ -99,14 +109,21 @@ const createBookingIntoDB = async (userId: number, payload: CreateBookingPayload
   }
 };
 
-
 const getMyBookingsFromDB = async (userId: number) => {
   const result = await pool.query(
     `
-    SELECT *
-    FROM bookings
-    WHERE attendee_id = $1
-    ORDER BY created_at DESC
+    SELECT
+      b.*,
+      json_build_object(
+        'id', e.id,
+        'title', e.title,
+        'date', e.date,
+        'location', e.location
+      ) AS event
+    FROM bookings b
+    JOIN events e ON b.event_id = e.id
+    WHERE b.attendee_id = $1
+    ORDER BY b.created_at DESC
     `,
     [userId]
   );
@@ -130,7 +147,7 @@ const getSingleBookingFromDB = async (bookingId: number, userId: number) => {
 
   const booking = result.rows[0];
 
-  if (booking.attendee_id !== userId) {
+  if (Number(booking.attendee_id) !== Number(userId)) {
     throw createHttpError(403, "You are not authorized to view this booking");
   }
 
@@ -159,12 +176,28 @@ const cancelBookingInDB = async (bookingId: number, userId: number) => {
 
     const booking = bookingResult.rows[0];
 
-    if (booking.attendee_id !== userId) {
+    if (Number(booking.attendee_id) !== Number(userId)) {
       throw createHttpError(403, "You are not authorized to cancel this booking");
     }
 
     if (booking.status === "cancelled") {
-      throw createHttpError(400, "Booking is already cancelled");
+      throw createHttpError(409, "Booking is already cancelled");
+    }
+
+    const eventResult = await client.query(
+      `
+      SELECT id, date
+      FROM events
+      WHERE id = $1
+      `,
+      [booking.event_id]
+    );
+
+    if ((eventResult.rowCount ?? 0) > 0) {
+      const eventDate = new Date(eventResult.rows[0].date);
+      if (!Number.isNaN(eventDate.getTime()) && eventDate.getTime() <= Date.now()) {
+        throw createHttpError(400, "Cannot cancel a booking after the event date has passed");
+      }
     }
 
     const updatedBookingResult = await client.query(
@@ -177,7 +210,6 @@ const cancelBookingInDB = async (bookingId: number, userId: number) => {
       `,
       [bookingId]
     );
-
 
     await client.query(
       `

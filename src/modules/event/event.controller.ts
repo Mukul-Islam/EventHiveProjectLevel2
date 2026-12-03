@@ -14,7 +14,7 @@ const createEvent = async(req:Request,res:Response)=>{
     try {
         const id = req.user?.id as number
         
-    const result = eventService.createEventIntoDB(id,req.body);
+    const result = await eventService.createEventIntoDB(id,req.body);
 
     res.status(201).json({
       success: true,

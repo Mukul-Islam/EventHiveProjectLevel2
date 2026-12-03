@@ -4,8 +4,8 @@ A backend event and ticket booking platform built with Node.js, TypeScript, Expr
 
 ## Live Deployment
 
-- **Live URL:** https://your-live-deployment-url.onrender.com
-- **Interview Video:** https://your-interview-video-link
+- **Live URL:** https://event-hive-project-level2.vercel.app/
+
 
 ## Setup Instructions
 

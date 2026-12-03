@@ -1,16 +1,10 @@
 import { pool } from "../../config/db";
+import AppError from "../../utils/AppError";
 import type { CreateEventPayload, UpdateEventPayload } from "./event.interface";
 
-const createHttpError = (statusCode: number, message: string) => {
-  const error: any = new Error(message);
-  error.statusCode = statusCode;
-  return error;
-};
-
-const createEventIntoDB = async(organizerId:number,payLoad:CreateEventPayload)=>{
-
-    const { title, description, category, date, location, total_seats, price } = payLoad;
-    if (
+const createEventIntoDB = async (organizerId: number, payLoad: CreateEventPayload) => {
+  const { title, description, category, date, location, total_seats, price } = payLoad;
+  if (
     !title ||
     !description ||
     !category ||
@@ -19,35 +13,35 @@ const createEventIntoDB = async(organizerId:number,payLoad:CreateEventPayload)=>
     total_seats === undefined ||
     price === undefined
   ) {
-    throw createHttpError(
+    throw new AppError(
       400,
       "title, description, category, date, location, total_seats, and price are required"
     );
   }
 
   if (typeof total_seats !== "number" || !Number.isInteger(total_seats) || total_seats <= 0) {
-    throw createHttpError(400, "total_seats must be a positive integer greater than 0");
+    throw new AppError(400, "total_seats must be a positive integer greater than 0");
   }
 
   if (typeof price !== "number" || Number.isNaN(price) || price < 0) {
-    throw createHttpError(400, "price must be 0 or greater");
+    throw new AppError(400, "price must be 0 or greater");
   }
 
   const parsedDate = new Date(date);
   if (Number.isNaN(parsedDate.getTime())) {
-    throw createHttpError(400, "Invalid date format");
+    throw new AppError(400, "Invalid date format");
   }
 
   const availableSeats = total_seats;
-  const result = await pool.query(`
-    
+  const result = await pool.query(
+    `
     insert into events (title,description,category,date,location,total_seats,available_seats,price,organizer_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
     returning *
-    `,[title,description,category,date,location,total_seats,availableSeats,price,organizerId]
-);
-return result.rows[0]
-
-}
+    `,
+    [title, description, category, date, location, total_seats, availableSeats, price, organizerId]
+  );
+  return result.rows[0];
+};
 
 const getAllEventsFromDB = async (search?: string) => {
   if (search && search.trim() !== "") {
@@ -86,7 +80,7 @@ const getSingleEventFromDB = async (eventId: number) => {
   );
 
   if (eventResult.rowCount === 0) {
-    throw createHttpError(404, "Event not found");
+    throw new AppError(404, "Event not found");
   }
 
   const event = eventResult.rows[0];
@@ -106,7 +100,6 @@ const getSingleEventFromDB = async (eventId: number) => {
   };
 };
 
-
 const updateEventIntoDB = async (
   eventId: number,
   userId: number,
@@ -122,13 +115,13 @@ const updateEventIntoDB = async (
   );
 
   if (existingResult.rowCount === 0) {
-    throw createHttpError(404, "Event not found");
+    throw new AppError(404, "Event not found");
   }
 
   const existingEvent = existingResult.rows[0];
 
-  if (existingEvent.organizer_id !== userId) {
-    throw createHttpError(403, "You are not authorized to update this event");
+  if (Number(existingEvent.organizer_id) !== Number(userId)) {
+    throw new AppError(403, "You are not authorized to update this event");
   }
 
   const allowedFields = [
@@ -144,11 +137,11 @@ const updateEventIntoDB = async (
   const providedKeys = allowedFields.filter((key) => payload[key] !== undefined);
 
   if (providedKeys.length === 0) {
-    throw createHttpError(400, "At least one updatable field is required");
+    throw new AppError(400, "At least one updatable field is required");
   }
 
   const setClauses: string[] = [];
-  const values: any[] = [];
+  const values: unknown[] = [];
   let paramIndex = 1;
 
   for (const key of providedKeys) {
@@ -156,7 +149,7 @@ const updateEventIntoDB = async (
 
     if (key === "total_seats") {
       if (typeof val !== "number" || !Number.isInteger(val) || val <= 0) {
-        throw createHttpError(400, "total_seats must be a positive integer greater than 0");
+        throw new AppError(400, "total_seats must be a positive integer greater than 0");
       }
 
       const soldResult = await pool.query(
@@ -172,7 +165,7 @@ const updateEventIntoDB = async (
       const newAvailableSeats = val - soldTickets;
 
       if (newAvailableSeats < 0) {
-        throw createHttpError(
+        throw new AppError(
           400,
           `total_seats (${val}) cannot be less than already sold tickets (${soldTickets})`
         );
@@ -185,26 +178,25 @@ const updateEventIntoDB = async (
       values.push(newAvailableSeats);
     } else if (key === "price") {
       if (typeof val !== "number" || Number.isNaN(val) || val < 0) {
-        throw createHttpError(400, "price must be 0 or greater");
+        throw new AppError(400, "price must be 0 or greater");
       }
       setClauses.push(`price = $${paramIndex++}`);
       values.push(val);
     } else if (key === "date") {
       const parsedDate = new Date(val as string);
       if (Number.isNaN(parsedDate.getTime())) {
-        throw createHttpError(400, "Invalid date format");
+        throw new AppError(400, "Invalid date format");
       }
       setClauses.push(`date = $${paramIndex++}`);
       values.push(parsedDate.toISOString());
     } else {
       if (typeof val !== "string" || val.trim() === "") {
-        throw createHttpError(400, `${key} must be a non-empty string`);
+        throw new AppError(400, `${key} must be a non-empty string`);
       }
       setClauses.push(`${key} = $${paramIndex++}`);
       values.push(val);
     }
   }
-
 
   setClauses.push(`updated_at = NOW()`);
 
@@ -220,10 +212,8 @@ const updateEventIntoDB = async (
   return updatedResult.rows[0];
 };
 
-
 const deleteEventFromDB = async (eventId: number, userId: number) => {
-
-    const existingResult = await pool.query(
+  const existingResult = await pool.query(
     `
     select *
     from events
@@ -233,13 +223,13 @@ const deleteEventFromDB = async (eventId: number, userId: number) => {
   );
 
   if (existingResult.rowCount === 0) {
-    throw createHttpError(404, "Event not found");
+    throw new AppError(404, "Event not found");
   }
 
   const existingEvent = existingResult.rows[0];
 
-  if (existingEvent.organizer_id !== userId) {
-    throw createHttpError(403, "You are not authorized to delete this event");
+  if (Number(existingEvent.organizer_id) !== Number(userId)) {
+    throw new AppError(403, "You are not authorized to delete this event");
   }
 
   const confirmedBookingsResult = await pool.query(
@@ -253,7 +243,7 @@ const deleteEventFromDB = async (eventId: number, userId: number) => {
   );
 
   if ((confirmedBookingsResult.rowCount ?? 0) > 0) {
-    throw createHttpError(400, "Cannot delete an event with confirmed bookings");
+    throw new AppError(400, "Cannot delete an event with confirmed bookings");
   }
 
   await pool.query(
@@ -267,7 +257,10 @@ const deleteEventFromDB = async (eventId: number, userId: number) => {
   return null;
 };
 
-
 export const eventService = {
-    createEventIntoDB,getAllEventsFromDB,getSingleEventFromDB,updateEventIntoDB,deleteEventFromDB
-}
+  createEventIntoDB,
+  getAllEventsFromDB,
+  getSingleEventFromDB,
+  updateEventIntoDB,
+  deleteEventFromDB,
+};

@@ -1,10 +1,5 @@
 import { pool } from "../../config/db";
-
-const createHttpError = (statusCode: number, message: string) => {
-  const error: any = new Error(message);
-  error.statusCode = statusCode;
-  return error;
-};
+import AppError from "../../utils/AppError";
 
 interface CreateBookingPayload {
   event_id?: number;
@@ -21,7 +16,7 @@ const createBookingIntoDB = async (userId: number, payload: CreateBookingPayload
     !Number.isInteger(event_id) ||
     event_id <= 0
   ) {
-    throw createHttpError(400, "Valid numeric event_id is required");
+    throw new AppError(400, "Valid numeric event_id is required");
   }
 
   if (
@@ -29,7 +24,7 @@ const createBookingIntoDB = async (userId: number, payload: CreateBookingPayload
     !Number.isInteger(tickets_booked) ||
     tickets_booked <= 0
   ) {
-    throw createHttpError(400, "tickets_booked must be a positive integer greater than 0");
+    throw new AppError(400, "tickets_booked must be a positive integer greater than 0");
   }
 
   const client = await pool.connect();
@@ -48,25 +43,25 @@ const createBookingIntoDB = async (userId: number, payload: CreateBookingPayload
     );
 
     if (eventResult.rowCount === 0) {
-      throw createHttpError(404, "Event not found");
+      throw new AppError(404, "Event not found");
     }
 
     const event = eventResult.rows[0];
 
     if (Number(event.organizer_id) === Number(userId)) {
-      throw createHttpError(403, "Organizers cannot book tickets for their own event");
+      throw new AppError(403, "Organizers cannot book tickets for their own event");
     }
 
     const eventDate = new Date(event.date);
     if (Number.isNaN(eventDate.getTime()) || eventDate.getTime() <= Date.now()) {
-      throw createHttpError(400, "Cannot book tickets for a past or expired event");
+      throw new AppError(400, "Cannot book tickets for a past or expired event");
     }
 
     const availableSeats: number = Number(event.available_seats);
     const eventPrice: number = Number(event.price);
 
     if (availableSeats < tickets_booked) {
-      throw createHttpError(
+      throw new AppError(
         400,
         `Not enough seats available. Only ${availableSeats} seat(s) left`
       );
@@ -142,13 +137,13 @@ const getSingleBookingFromDB = async (bookingId: number, userId: number) => {
   );
 
   if (result.rowCount === 0) {
-    throw createHttpError(404, "Booking not found");
+    throw new AppError(404, "Booking not found");
   }
 
   const booking = result.rows[0];
 
   if (Number(booking.attendee_id) !== Number(userId)) {
-    throw createHttpError(403, "You are not authorized to view this booking");
+    throw new AppError(403, "You are not authorized to view this booking");
   }
 
   return booking;
@@ -171,17 +166,17 @@ const cancelBookingInDB = async (bookingId: number, userId: number) => {
     );
 
     if (bookingResult.rowCount === 0) {
-      throw createHttpError(404, "Booking not found");
+      throw new AppError(404, "Booking not found");
     }
 
     const booking = bookingResult.rows[0];
 
     if (Number(booking.attendee_id) !== Number(userId)) {
-      throw createHttpError(403, "You are not authorized to cancel this booking");
+      throw new AppError(403, "You are not authorized to cancel this booking");
     }
 
     if (booking.status === "cancelled") {
-      throw createHttpError(409, "Booking is already cancelled");
+      throw new AppError(409, "Booking is already cancelled");
     }
 
     const eventResult = await client.query(
@@ -196,7 +191,7 @@ const cancelBookingInDB = async (bookingId: number, userId: number) => {
     if ((eventResult.rowCount ?? 0) > 0) {
       const eventDate = new Date(eventResult.rows[0].date);
       if (!Number.isNaN(eventDate.getTime()) && eventDate.getTime() <= Date.now()) {
-        throw createHttpError(400, "Cannot cancel a booking after the event date has passed");
+        throw new AppError(400, "Cannot cancel a booking after the event date has passed");
       }
     }
 

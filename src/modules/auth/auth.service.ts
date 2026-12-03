@@ -1,96 +1,96 @@
-import { pool } from "../../config/db";
-import type { LUser, SUser } from "./auth.interface";
 import bcrypt from "bcrypt";
-import jwt,{type SignOptions} from "jsonwebtoken"
+import jwt from "jsonwebtoken";
+import { pool } from "../../config/db";
 import env from "../../config/env";
+import AppError from "../../utils/AppError";
+import type { LUser, SUser } from "./auth.interface";
 
-const createSignupFromDB = async(payLoad:SUser)=>{
-    try {
-    
-        const {name,email,password,role} = payLoad;
-        
-        if (!name || !email || !password) {
-      throw new Error("Name, email, and password are required");
-    }
+const createSignupFromDB = async (payLoad: SUser) => {
+  const { name, email, password, role } = payLoad;
 
-    const userRole = role ?? "attendee";
-    if (userRole !== "attendee" && userRole !== "organizer") {
-      throw new Error("Role must be either attendee or organizer");
-    }
-           
-       const user = await pool.query(`
-        
-         select *from users where email = $1
-         `,[email]);
+  if (!name || !email || !password) {
+    throw new AppError(400, "Name, email, and password are required");
+  }
 
-          if(user.rows.length>0){
-            throw new Error("Email already exists"); 
-            
-        }
+  const userRole = role ?? "attendee";
+  if (userRole !== "attendee" && userRole !== "organizer") {
+    throw new AppError(400, "Role must be either attendee or organizer");
+  }
 
-        const hashPassword = await bcrypt.hash(password,10);
+  const existingUser = await pool.query(
+    `
+    select id
+    from users
+    where email = $1
+    `,
+    [email]
+  );
 
-       const result = await pool.query(`
+  if (existingUser.rows.length > 0) {
+    throw new AppError(409, "Email already exists");
+  }
 
-          insert into users (name,email,password,role) values(
-          $1,$2,$3,$4 
-          ) returning *  
-            `,[name,email,hashPassword,userRole]);
-        delete result.rows[0].password
+  const hashPassword = await bcrypt.hash(password, 10);
 
-       
-            return result.rows[0];
-    } catch (error) {
-        throw error;
-    }
-}
+  const result = await pool.query(
+    `
+    insert into users (name, email, password, role)
+    values ($1, $2, $3, $4)
+    returning id, name, email, role, created_at, updated_at
+    `,
+    [name, email, hashPassword, userRole]
+  );
 
-const userLoginFromDB = async(payLoad:LUser)=>{
-    try {
-    
-        const {email,password} = payLoad;
+  return result.rows[0];
+};
 
-        if (!email || !password) {
-      throw new Error("Email and password are required");
-    }
-       
-        const user = await pool.query(`
-            
-            select *from users where email = $1`,[email])
-        
-        if(user.rowCount === 0){
-            throw new Error("Invalid email or password")
-        }
+const userLoginFromDB = async (payLoad: LUser) => {
+  const { email, password } = payLoad;
 
-        const matchPassword = await bcrypt.compare(password,user.rows[0].password)
+  if (!email || !password) {
+    throw new AppError(400, "Email and password are required");
+  }
 
-        if(!matchPassword){
-            throw new Error("Invalid email or password");
-        }
+  const userResult = await pool.query(
+    `
+    select id, name, email, password, role
+    from users
+    where email = $1
+    `,
+    [email]
+  );
 
-        delete user.rows[0].password;
+  if (userResult.rowCount === 0) {
+    throw new AppError(401, "Invalid email or password");
+  }
 
-        const jwtPayLoad = {
-            id:user.rows[0].id,
-            role:user.rows[0].role
+  const user = userResult.rows[0];
+  const matchPassword = await bcrypt.compare(password, user.password);
 
-        }
+  if (!matchPassword) {
+    throw new AppError(401, "Invalid email or password");
+  }
 
-        const accessToken = jwt.sign(jwtPayLoad,env.jwt_secret as string,{
-            expiresIn: env.jwt_expires_in as any
-        });
+  const jwtPayLoad = {
+    id: user.id,
+    role: user.role,
+  };
 
-        const loggedInUser = {
-            id:user.rows[0].id,
-            name:user.rows[0].name,
-            email:user.rows[0].email,
-            role:user.rows[0].role,
-        }
-        return {token:accessToken,user:loggedInUser}
-    } catch (error) {
-        throw error;
-    }
-}
+  const accessToken = jwt.sign(jwtPayLoad, env.jwt_secret as string, {
+    expiresIn: env.jwt_expires_in as any,
+  });
+
+  const loggedInUser = {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+  };
+
+  return { token: accessToken, user: loggedInUser };
+};
+
 export const authService = {
-    createSignupFromDB,userLoginFromDB
-}
+  createSignupFromDB,
+  userLoginFromDB,
+};

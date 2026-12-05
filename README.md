@@ -38,7 +38,7 @@ A backend event and ticket booking platform built with Node.js, TypeScript, Expr
 - GET /api/v1/events — Get all events (supports optional ?search= query).
 - GET /api/v1/events/:id — Get a single event by ID with organizer details.
 - PATCH /api/v1/events/:id — Update an event (organizer` owner only).
-- DELETE /api/v1/events/:id` — Delete an event (`organizer` owner only).
+- DELETE /api/v1/events/:id — Delete an event (organizer` owner only).
 
 ### Bookings
 - POST /api/v1/bookings` — Book tickets for an event.
